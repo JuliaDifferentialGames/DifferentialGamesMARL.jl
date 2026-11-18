@@ -430,4 +430,8 @@ using CommonRLInterface: reset!, act!, observe, terminated, actions
         @test before != after          # learning actually moved the weights
     end
 
+    include("test_mappo.jl")
+    include("test_lq_benchmark.jl")
+    include("test_training.jl")
+    include("test_gps_bridge.jl")
 end
