@@ -434,4 +434,6 @@ using CommonRLInterface: reset!, act!, observe, terminated, actions
     include("test_lq_benchmark.jl")
     include("test_training.jl")
     include("test_gps_bridge.jl")
+    include("test_examples.jl")
+    include("test_aqua.jl")
 end
