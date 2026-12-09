@@ -60,6 +60,13 @@ using DifferentialGamesBase:
     PrivateInequality
 import DifferentialGamesBase
 
+# Stochastic/common-belief extension: a POMDPs.jl POMDP + CommonRLInterface env for
+# DifferentialGamesBase.StochasticGameProblem (see pomdp_interface.jl). Additive to this
+# package's own CommonRLInterface.AbstractEnv usage above, per
+# DifferentialGamesBase's own docs/src/api/stochastic.md roadmap (Phase 6).
+import POMDPs
+import POMDPTools
+
 # Environment + tasks
 export MADDPGEnv, cooperative_navigation, predator_prey, keep_away, physical_deception, reset_to!
 
@@ -91,6 +98,7 @@ export StationaryLQGame, li2026_lq, start_moment, lq_game_problem, lq_env,
        stationary_guidance_builder
 
 include("environment.jl")
+include("pomdp_interface.jl")
 include("obstacles.jl")
 include("cooperative_navigation.jl")
 include("predator_prey.jl")

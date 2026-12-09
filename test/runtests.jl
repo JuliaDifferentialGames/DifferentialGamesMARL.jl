@@ -1,6 +1,12 @@
 using Test
 using DifferentialGamesMARL
 using CommonRLInterface: reset!, act!, observe, terminated, actions
+import DifferentialGamesBase
+import POMDPs
+import POMDPTools
+using LinearAlgebra
+using Random
+using Statistics
 
 @testset "DifferentialGamesMARL.jl" begin
 
@@ -429,6 +435,91 @@ using CommonRLInterface: reset!, act!, observe, terminated, actions
         after = DifferentialGamesMARL.Flux.trainables(agents[1].actor)[1]
         @test before != after          # learning actually moved the weights
     end
+
+    @testset "Stochastic/common-belief: POMDPs.jl interface + env (Phase 8)" begin
+        # Small 2-player linear common-belief game, same style as
+        # FALCONPlus/test/test_stochastic_rollout.jl's fixture: each player a 1D
+        # double integrator, full-state SharedObservation, constant noise.
+        T = Float64
+        dt = 0.1
+        Nsteps = 4
+        zero_term = DifferentialGamesBase.NonlinearTerminalCost((x, p) -> 0.0)
+        stage = DifferentialGamesBase.NonlinearStageCost(
+            (x, u, p, t) -> sum(abs2, x) + sum(abs2, u); is_separable = true)
+        dyn1 = (x, u, p, t) -> x .+ dt .* [x[2], u[1]]
+        dyn2 = (x, u, p, t) -> x .+ dt .* [x[2], 2.0 * u[1]]
+        players = [
+            DifferentialGamesBase.PlayerSpec(1, 2, 1, [1.0, 0.0], dyn1,
+                DifferentialGamesBase.PlayerObjective(1, stage, zero_term), Any[]),
+            DifferentialGamesBase.PlayerSpec(2, 2, 1, [-1.0, 0.0], dyn2,
+                DifferentialGamesBase.PlayerObjective(2, stage, zero_term), Any[]),
+        ]
+        nominal = DifferentialGamesBase.PDGNEProblem(players, T(Nsteps * dt), T(dt))
+        n = 4
+        sd = DifferentialGamesBase.ItoSDEDynamics(
+            nominal.dynamics, DifferentialGamesBase.constant_diffusion(Matrix{T}(I, n, n)), n)
+        Σ0 = Matrix{T}(0.05I, n, n)
+        W = [Matrix{T}(0.01I, n, n) for _ in 1:Nsteps]
+        obs = DifferentialGamesBase.SharedObservation((x, v, p, t) -> x .+ v, n, Matrix{T}(0.02I, n, n))
+        sgame = DifferentialGamesBase.StochasticGameProblem{T}(nominal, sd, Σ0, W; information = obs)
+
+        @testset "StochasticGamePOMDP conforms to POMDPs.jl + statistical sampling check" begin
+            m = StochasticGamePOMDP(sgame)
+            @test POMDPs.discount(m) == 1.0
+            s0 = rand(Random.MersenneTwister(1), POMDPs.initialstate(m))
+            @test s0 isa StochasticGameState{T}
+            @test s0.t == 0
+            @test !POMDPs.isterminal(m, s0)
+            s_term = StochasticGameState(s0.x, Nsteps)
+            @test POMDPs.isterminal(m, s_term)
+
+            # Monte Carlo check: E[sp.x] ≈ evaluate_dynamics(...) (zero-mean noise) and
+            # Cov(sp.x) ≈ W[1] — an INDEPENDENT statistical check on the sampler, not
+            # just "it runs without error".
+            rng = Random.MersenneTwister(2)
+            s = StochasticGameState(zeros(T, n), 0)
+            a = [0.1, -0.2]
+            n_mc = 20_000
+            xs = Matrix{T}(undef, n, n_mc)
+            for k in 1:n_mc
+                sp, _o, _r = POMDPs.gen(m, s, a, rng)
+                xs[:, k] = sp.x
+            end
+            x_mean_expected = DifferentialGamesBase.evaluate_dynamics(
+                nominal.dynamics, s.x, a, (timestep = 0,), 0.0)
+            @test isapprox(vec(mean(xs; dims = 2)), x_mean_expected; atol = 0.03)
+            @test isapprox(cov(xs'), W[1]; atol = 0.03)
+        end
+
+        @testset "POMDPTools.CommonRLIntegration bridge (the literal standard bridge)" begin
+            m = StochasticGamePOMDP(sgame)
+            rlenv = POMDPTools.CommonRLIntegration.POMDPCommonRLEnv(m)
+            reset!(rlenv)
+            @test !terminated(rlenv)
+            r = act!(rlenv, [0.0, 0.0])
+            @test r isa Real  # scalar team reward, the standard POMDPs.jl contract
+            @test observe(rlenv) isa AbstractVector
+        end
+
+        @testset "StochasticMADDPGEnv: common-belief CommonRLInterface env for MADDPG" begin
+            env = StochasticMADDPGEnv(sgame; rng = Random.MersenneTwister(3))
+            reset!(env)
+            @test !terminated(env)
+            obs_list = local_observations(env)
+            @test length(obs_list) == 2
+            @test obs_list[1] == obs_list[2]  # SAME shared observation, common-belief
+
+            r = act!(env, [0.1, -0.1])
+            @test r isa Vector{Float64}
+            @test length(r) == 2  # per-player reward vector, matching MADDPGEnv's contract
+
+            for _ in 1:Nsteps
+                act!(env, [0.05, -0.05])
+            end
+            @test terminated(env)
+        end
+    end
+
 
     include("test_mappo.jl")
     include("test_lq_benchmark.jl")
