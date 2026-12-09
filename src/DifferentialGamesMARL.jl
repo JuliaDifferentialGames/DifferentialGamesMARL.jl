@@ -2,9 +2,10 @@
 # DifferentialGamesMARL.jl — main module
 #
 # Multi-agent reinforcement learning for the DifferentialGames.jl ecosystem:
-# a MADDPG solver with CommonRLInterface environments wrapping
-# DifferentialGamesBase.jl GameProblems, plus a guided-policy-search bridge
-# to DifferentialGamesBaseSolvers.jl's local LQ solvers (FNELQ/SFNELQ).
+# MADDPG and MAPPO learners with CommonRLInterface environments wrapping
+# DifferentialGamesBase.jl GameProblems, a guided-policy-search bridge to
+# DifferentialGamesBaseSolvers.jl's local LQ solvers (FNELQ/SFNELQ), and
+# stationary LQ games on which learned policies can be scored exactly.
 #
 # Migrated and cleaned up from Alessandro-Work's MADDPG.jl package and
 # sgnep/{GuidedPolicySearch.jl,gps_guidance.jl}. The stochastic-LQ problem
@@ -22,8 +23,11 @@
 #   replay_buffer.jl           shared experience replay
 #   agent.jl                   per-agent networks + the MADDPG update step
 #   solver.jl                  MADDPGSolver config + training loop
+#   mappo.jl                   MAPPOSolver: MAPPO agents + training loop
 #   guided_policy_search.jl    local LQ step (SinglePlayerLQR/DeterministicLQNash)
 #   gps_guidance.jl            bridges the local step into MADDPGSolver guidance
+#   lq_benchmark.jl            stationary LQ games: exact Nash gains, costs,
+#                              best responses and exploitability
 # ============================================================================
 
 module DifferentialGamesMARL
@@ -69,6 +73,7 @@ export num_agents, joint_control_dim, local_observations
 # Learner
 export Agent, ReplayBuffer, Transition, MADDPGSolver, store!
 export build_actor, build_critic, train!, select_actions, update_agents!
+export MAPPOSolver, MAPPOAgent
 
 # Guided policy search
 export LocalGameSolver, SinglePlayerLQR, DeterministicLQNash, StochasticLQNash,
@@ -77,6 +82,13 @@ export LocalGameSolver, SinglePlayerLQR, DeterministicLQNash, StochasticLQNash,
        zero_control_nominal, affine_term_magnitude
 export EulerDiscretization, euler_da, greedy_nominal, GuidanceLaw,
        build_guidance, gps_builder, nearest_step, guidance_diagnostics
+
+# Stationary LQ benchmark games
+export StationaryLQGame, li2026_lq, start_moment, lq_game_problem, lq_env,
+       lq_closed_loop, lq_is_stable, lq_cost, lq_best_response, lq_exploitability,
+       stationary_nash, lq_policy_gradient, gradient_play_stability,
+       lq_probe_states, fit_linear_gains, fit_lq_model, StationaryGuidance,
+       stationary_guidance_builder
 
 include("environment.jl")
 include("obstacles.jl")
@@ -87,7 +99,9 @@ include("networks.jl")
 include("replay_buffer.jl")
 include("agent.jl")
 include("solver.jl")
+include("mappo.jl")
 include("guided_policy_search.jl")
 include("gps_guidance.jl")
+include("lq_benchmark.jl")
 
 end # module

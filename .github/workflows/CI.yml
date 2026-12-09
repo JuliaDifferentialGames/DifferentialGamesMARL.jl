@@ -23,8 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - '1.11'
-          - '1.12'
+          - '1.11'   # lowest supported, as in [compat]
+          - '1'      # latest release
         os:
           - ubuntu-latest
         arch:
